@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "بيانات المستخدم وصلاحياته داخل متجر أبو درغام (مع عزل البيانات الشخصية PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "معرّف المستخدم في Firebase Auth" },
+        "name": { "type": "string", "description": "الاسم الكامل للمستخدم" },
+        "email": { "type": "string", "description": "البريد الإلكتروني" },
+        "phone": { "type": "string", "description": "رقم الهاتف اختياري" },
+        "role": { "type": "string", "enum": ["customer", "employee", "admin"], "description": "دور المستخدم" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "تاريخ الإنشاء (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "تاريخ آخر تحديث (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "RoleMarker": {
+      "title": "RoleMarker",
+      "description": "وثيقة توثيق الصلاحيات الإدارية أو الوظيفية (تمنع تصعيد الصلاحيات الذاتي).",
+      "type": "object",
+      "properties": {
+        "assignedBy": { "type": "string", "description": "معرّف المدير الذي منح الصلاحية" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "تاريخ المنح (FieldValue.serverTimestamp())" }
+      },
+      "required": ["assignedBy", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "تصنيف المنتجات أو الخدمات في المتجر.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "اسم التصنيف بالعربية" },
+        "nameEn": { "type": "string", "description": "اسم التصنيف بالإنجليزية" },
+        "icon": { "type": "string", "description": "مفتاح أيقونة التصنيف" },
+        "sortOrder": { "type": "integer", "description": "ترتيب العرض" }
+      },
+      "required": ["name", "nameEn", "icon", "sortOrder"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "منتج معروض في متجر أبو درغام (هواتف، إكسسوارات، إلخ).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "اسم المنتج" },
+        "description": { "type": "string", "description": "وصف المنتج التفصيلي" },
+        "price": { "type": "number", "description": "السعر" },
+        "stock": { "type": "integer", "description": "الكمية المتاحة" },
+        "category": { "type": "string", "description": "معرّف التصنيف" },
+        "images": { "type": "array", "description": "روابط أو مفاتيح صور المنتج" },
+        "featured": { "type": "boolean", "description": "هل المنتج مميز" },
+        "specs": { "type": "object", "description": "المواصفات التقنية" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "description", "price", "stock", "category", "images", "featured", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "طلب شراء مرتبط بالعميل.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "معرّف العميل" },
+        "customerName": { "type": "string", "description": "اسم العميل" },
+        "customerPhone": { "type": "string", "description": "رقم الهاتف للتواصل" },
+        "items": { "type": "array", "description": "عناصر الطلب" },
+        "total": { "type": "number", "description": "إجمالي الطلب" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "shipped", "completed", "cancelled"], "description": "حالة الطلب" },
+        "note": { "type": "string", "description": "ملاحظات العميل" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "customerName", "customerPhone", "items", "total", "status", "createdAt", "updatedAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "طلب خدمة صيانة أو برمجة جهاز ذكي.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "معرّف العميل" },
+        "customerName": { "type": "string", "description": "اسم العميل" },
+        "phone": { "type": "string", "description": "رقم التواصل" },
+        "deviceModel": { "type": "string", "description": "موديل الجهاز" },
+        "type": { "type": "string", "enum": ["maintenance", "programming"], "description": "نوع الخدمة" },
+        "description": { "type": "string", "description": "وصف المشكلة أو الطلب" },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"], "description": "حالة الطلب" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "customerName", "phone", "deviceModel", "type", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "رسالة دعم فني مباشر بين العميل والفريق.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "معرّف العميل صاحب المحادثة" },
+        "senderId": { "type": "string", "description": "معرّف المرسل" },
+        "senderName": { "type": "string", "description": "اسم المرسل للعرض" },
+        "content": { "type": "string", "description": "نص الرسالة" },
+        "read": { "type": "boolean", "description": "حالة القراءة" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "senderId", "senderName", "content", "read", "timestamp"]
+    },
+    "FavoriteList": {
+      "title": "FavoriteList",
+      "description": "قائمة المنتجات المفضلة لكل مستخدم.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "معرّف المستخدم" },
+        "productIds": { "type": "array", "description": "معرّفات المنتجات المفضلة" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "productIds", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "ملفات المستخدمين الشخصية مع عزل PII"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMarker" },
+      "description": "قائمة المديرين الموثوقة"
+    },
+    "/employees/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMarker" },
+      "description": "قائمة الموظفين الموثوقة"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "تصنيفات المتجر (قراءة عامة، تعديل للمدير فقط)"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "المنتجات (قراءة عامة، إضافة/تعديل للمدير والموظف، حذف للمدير فقط)"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "طلبات الشراء (حسب الصلاحيات والملكية)"
+    },
+    "/serviceRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "طلبات الصيانة والبرمجة"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "رسائل الدعم المباشر (كل طرف يرى محادثته فقط)"
+    },
+    "/favorites/{userId}": {
+      "schema": { "$ref": "#/entities/FavoriteList" },
+      "description": "المفضلة الخاصة بكل مستخدم"
+    }
+  }
+}

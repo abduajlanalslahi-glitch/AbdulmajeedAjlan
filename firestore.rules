@@ -1,0 +1,299 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Global Hardened Helpers ───
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped store admin (verified email check blocks spoofing) or /admins/{uid} doc
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true &&
+         'email' in request.auth.token &&
+         request.auth.token.email == 'bdalmjydjlan6@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isEmployee() {
+      return isSignedIn() && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ─── Schema Validators (Anti-Update-Gap) ───
+    function isValidRoleMarker(data) {
+      return isValidString(data.assignedBy, 1, 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUser(data) {
+      return isValidString(data.userId, 1, 128) &&
+             isValidString(data.name, 1, 100) &&
+             isValidString(data.email, 3, 180) &&
+             (!('phone' in data) || data.phone == null || isValidString(data.phone, 0, 30)) &&
+             data.role in ['customer', 'employee', 'admin'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCategory(data) {
+      return isValidString(data.name, 1, 60) &&
+             isValidString(data.nameEn, 1, 60) &&
+             isValidString(data.icon, 1, 40) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000;
+    }
+
+    function isValidProduct(data) {
+      return isValidString(data.name, 2, 120) &&
+             isValidString(data.description, 2, 2000) &&
+             data.price is number && data.price >= 0 && data.price <= 1000000 &&
+             data.stock is int && data.stock >= 0 && data.stock <= 100000 &&
+             isValidString(data.category, 1, 60) &&
+             data.images is list && data.images.size() >= 1 && data.images.size() <= 10 &&
+             data.images[0] is string && data.images[0].size() <= 500 &&
+             data.featured is bool &&
+             (!('specs' in data) || data.specs is map) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOrder(data) {
+      return isValidString(data.userId, 1, 128) &&
+             isValidString(data.customerName, 1, 100) &&
+             isValidString(data.customerPhone, 5, 30) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
+             data.items[0] is map &&
+             data.total is number && data.total >= 0 && data.total <= 10000000 &&
+             data.status in ['pending', 'confirmed', 'shipped', 'completed', 'cancelled'] &&
+             (!('note' in data) || data.note == null || isValidString(data.note, 0, 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidServiceRequest(data) {
+      return isValidString(data.userId, 1, 128) &&
+             isValidString(data.customerName, 1, 100) &&
+             isValidString(data.phone, 5, 30) &&
+             isValidString(data.deviceModel, 1, 100) &&
+             data.type in ['maintenance', 'programming'] &&
+             isValidString(data.description, 4, 1500) &&
+             data.status in ['pending', 'in_progress', 'completed', 'cancelled'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return isValidString(data.userId, 1, 128) &&
+             isValidString(data.senderId, 1, 128) &&
+             isValidString(data.senderName, 1, 100) &&
+             isValidString(data.content, 1, 1500) &&
+             data.read is bool &&
+             isValidTimestamp(data.timestamp);
+    }
+
+    function isValidFavorites(data) {
+      return isValidString(data.userId, 1, 128) &&
+             data.productIds is list && data.productIds.size() <= 100 &&
+             (data.productIds.size() == 0 || data.productIds[0] is string) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // ─── /admins/{userId} ───
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) &&
+                       incoming().keys().hasAll(['assignedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['assignedBy', 'createdAt']) &&
+                       isValidRoleMarker(incoming());
+      allow update: if isAdmin() && isValidId(userId) && isValidRoleMarker(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['assignedBy']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── /employees/{userId} ───
+    match /employees/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) &&
+                       incoming().keys().hasAll(['assignedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['assignedBy', 'createdAt']) &&
+                       isValidRoleMarker(incoming());
+      allow update: if isAdmin() && isValidId(userId) && isValidRoleMarker(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['assignedBy']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── /users/{userId} (PII Strictly Isolated) ───
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'email', 'phone', 'role', 'createdAt', 'updatedAt']) &&
+                       isValidUser(incoming()) &&
+                       (incoming().role == 'customer' || isAdmin());
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'role', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── /categories/{categoryId} (Public Read, Admin Write) ───
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(categoryId) &&
+                       incoming().keys().hasAll(['name', 'nameEn', 'icon', 'sortOrder']) &&
+                       incoming().keys().hasOnly(['name', 'nameEn', 'icon', 'sortOrder']) &&
+                       isValidCategory(incoming());
+      allow update: if isAdmin() && isValidId(categoryId) &&
+                       isValidCategory(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameEn', 'icon', 'sortOrder']);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // ─── /products/{productId} (Public Read, Admin/Employee Add+Edit, Admin Delete) ───
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isEmployee() && isValidId(productId) &&
+                       incoming().keys().hasAll(['name', 'description', 'price', 'stock', 'category', 'images', 'featured', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'description', 'price', 'stock', 'category', 'images', 'featured', 'specs', 'createdAt', 'updatedAt']) &&
+                       isValidProduct(incoming());
+      allow update: if isEmployee() && isValidId(productId) &&
+                       isValidProduct(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'price', 'stock', 'category', 'images', 'featured', 'specs', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // ─── /orders/{orderId} (Role & Ownership Scoped) ───
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) &&
+                    (existing().userId == request.auth.uid || isEmployee());
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid || isEmployee());
+      allow create: if isSignedIn() && isValidId(orderId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['userId', 'customerName', 'customerPhone', 'items', 'total', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'items', 'total', 'status', 'note', 'createdAt', 'updatedAt']) &&
+                       isValidOrder(incoming());
+      allow update: if isSignedIn() && isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt'])) ||
+                         (isEmployee() && !(existing().status in ['completed', 'cancelled']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid && existing().status == 'pending' && incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ─── /serviceRequests/{requestId} (Maintenance & Programming) ───
+    match /serviceRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    (existing().userId == request.auth.uid || isEmployee());
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid || isEmployee());
+      allow create: if isSignedIn() && isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['userId', 'customerName', 'phone', 'deviceModel', 'type', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerName', 'phone', 'deviceModel', 'type', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidServiceRequest(incoming());
+      allow update: if isSignedIn() && isValidId(requestId) &&
+                       isValidServiceRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (isEmployee() && !(existing().status in ['completed', 'cancelled']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // ─── /messages/{messageId} (Each party sees only their own thread) ───
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) &&
+                    (existing().userId == request.auth.uid || isEmployee());
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid || isEmployee());
+      allow create: if isSignedIn() && isValidId(messageId) &&
+                       incoming().keys().hasAll(['userId', 'senderId', 'senderName', 'content', 'read', 'timestamp']) &&
+                       incoming().keys().hasOnly(['userId', 'senderId', 'senderName', 'content', 'read', 'timestamp']) &&
+                       isValidMessage(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       (incoming().userId == request.auth.uid || isEmployee());
+      allow update: if isSignedIn() && isValidId(messageId) &&
+                       isValidMessage(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().timestamp == existing().timestamp &&
+                       (existing().userId == request.auth.uid || isEmployee()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // ─── /favorites/{userId} ───
+    match /favorites/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'productIds', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'productIds', 'updatedAt']) &&
+                       isValidFavorites(incoming());
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       isValidFavorites(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['productIds', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+  }
+}
